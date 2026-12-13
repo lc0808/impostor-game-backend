@@ -1,0 +1,46 @@
+spec: room-leave
+module: room
+status: approved
+description: Jogador sai da sala por vontade própria (imediato, invalida o token).
+
+event: "room:leave"
+direction: client -> server (com ack)
+payload: {}
+
+ack_success: { ok: true, data: null }
+
+errors:
+  NOT_IN_ROOM: socket não está ligado a nenhuma sala
+  RATE_LIMITED: ver padrão do protocolo
+  INTERNAL: ver padrão do protocolo
+
+effects:
+  - token invalidado; socket sai do canal da sala
+  - LOBBY: jogador removido
+  - PLAYING / LAST_GUESS / RESULT: fica como ausente até o fim da rodada (o papel importa para o resultado) e é removido ao voltar ao lobby
+  - host saindo → host transferido imediatamente
+  - último jogador saindo → sala destruída
+  - stateVersion + 1 e snapshot para quem ficou
+
+logs:
+  - "info: Jogador saiu da sala { roomCode, playerId }"
+
+definition_of_done:
+  - integração: host sai → outro vira host; último sai → sala some (exists = false)
+  - token usado depois de sair → SESSION_EXPIRED
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Salas por código e reconexão sem perder o lugar"
+  files:
+    - src/domain/room.ts
+    - src/application/RoomService.ts
+  tests:
+    - tests/unit/domain
+    - tests/unit/application
+    - tests/integration/room.test.ts
+  monitoring: logs pino (sem analytics nesta entrega)
+  notes:
+    - sem divergências da spec

@@ -1,0 +1,69 @@
+spec: room-join
+module: room
+status: approved
+description: >
+  Jogador entra numa sala existente pelo código, durante o lobby.
+
+event: "room:join"
+direction: client -> server (com ack)
+payload:
+  schema:
+    roomCode: "string, 5 caracteres; normalizado para maiúsculas e sem espaços"
+    playerName: "string, trim, 1–20 caracteres"
+
+ack_success:
+  ok: true
+  data: { roomCode, playerId, sessionToken, snapshot }
+
+errors:
+  INVALID_PAYLOAD: código ou nome fora do formato
+  ROOM_NOT_FOUND: código não corresponde a sala viva
+  ROUND_IN_PROGRESS: sala fora do LOBBY (entrada só entre rodadas)
+  ROOM_FULL: sala com MAX_PLAYERS_PER_ROOM (15) jogadores
+  NAME_TAKEN: já existe jogador com o mesmo nome (comparação sem acento e sem caixa)
+  ALREADY_IN_ROOM: socket já autenticado numa sala
+  RATE_LIMITED: ver padrão do protocolo
+  INTERNAL: ver padrão do protocolo
+
+effects:
+  - jogador adicionado ao fim da lista, connection = connected
+  - stateVersion + 1 e snapshot para todos os jogadores conectados
+
+rules:
+  - jogadores offline contam para ROOM_FULL e NAME_TAKEN (o host pode liberar com room:kick)
+  - código digitado em minúsculas ou com espaço é aceito
+
+edge_cases:
+  - nome igual ao de um jogador offline → NAME_TAKEN (para voltar, usa-se a reconexão)
+  - sala destruída entre consultar e entrar → ROOM_NOT_FOUND
+
+logs:
+  - "info: Jogador entrou na sala { roomCode, playerId }"
+  - "warning: Entrada na sala recusada { roomCode, reason }"
+
+definition_of_done:
+  - integração: 3 clientes entram e todos recebem snapshot com 3 jogadores e versão crescente
+  - cada ErrorCode acima tem teste
+
+http_helper:
+  route: "GET /rooms/:code/exists"
+  response: "{ exists: boolean, joinable: boolean }"
+  uso: validar o código na tela de entrada antes de pedir o nome
+  rate_limit: por IP
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Salas por código e reconexão sem perder o lugar"
+  files:
+    - src/domain/room.ts
+    - src/application/RoomService.ts
+    - src/app.ts
+  tests:
+    - tests/unit/domain
+    - tests/unit/application
+    - tests/integration/room.test.ts
+  monitoring: logs pino (sem analytics nesta entrega)
+  notes:
+    - rota HTTP com limite de 30 requisições a cada 10 s por IP

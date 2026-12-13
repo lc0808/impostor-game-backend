@@ -1,0 +1,80 @@
+spec: session-resume
+module: room
+status: approved
+description: >
+  Reconexão. O cliente abre o socket com o sessionToken no handshake e volta ao mesmo lugar
+  (mesmo papel, mesma carta, mesmo chute), recebendo o snapshot atual.
+
+event: "handshake (io.use middleware)"
+direction: client -> server
+payload:
+  auth:
+    sessionToken: "string opcional — sem token o socket conecta anônimo (pode criar/entrar)"
+    protocolVersion: "inteiro, obrigatório"
+
+success:
+  - socket ligado ao jogador; connection = connected; disconnectedAt = null
+  - servidor emite "room:snapshot" para esse socket imediatamente
+  - se havia outro socket ativo com o mesmo token: ele recebe "session:replaced" e é desconectado
+  - stateVersion + 1 e snapshot para a sala (jogador volta a aparecer online)
+
+errors_connect_error:
+  PROTOCOL_MISMATCH: protocolVersion diferente do servidor
+  SESSION_EXPIRED: token desconhecido, sala destruída, ou jogador que saiu/foi removido
+
+disconnect:
+  event: "disconnect do socket ativo"
+  effects:
+    - connection = disconnected, disconnectedAt = now, snapshot para a sala
+    - disconnect de socket já substituído é ignorado
+  prazo_de_reconexao: nenhum por jogador — o token vale enquanto a sala existir
+  jogador_offline:
+    - nunca é removido por tempo (só room:leave, room:kick ou destruição da sala)
+    - ocupa vaga e nome
+    - offline no início da rodada → espectador dela, entra na próxima
+  host_offline: após HOST_TRANSFER_MS (padrão 60 s), host passa ao jogador conectado há mais tempo na sala; ao voltar é jogador comum
+  sala_vazia: nenhum conectado por EMPTY_ROOM_TTL_MS (padrão 10 min) → sala destruída, tokens invalidados
+
+rules:
+  - token é a única credencial de reconexão; playerId sozinho não reconecta
+  - comparação de token em tempo constante (crypto.timingSafeEqual)
+  - snapshot sempre completo; cliente descarta stateVersion menor
+
+edge_cases:
+  - host volta 1 ms antes de HOST_TRANSFER_MS → continua host e o timer de transferência é cancelado
+  - offline por horas com a sala ativa → volta ao mesmo lugar
+  - duas abas se alternando → sempre vence a última conexão, sem loop (a aba substituída não reconecta sozinha)
+  - servidor reiniciado → tokens perdidos → SESSION_EXPIRED (aceitável enquanto o estado é em memória)
+
+logs:
+  - "info: Jogador reconectou { roomCode, playerId, offlineMs }"
+  - "info: Jogador desconectou { roomCode, playerId }"
+  - "info: Host transferido { roomCode, fromPlayerId, toPlayerId }"
+  - "info: Sala destruída { roomCode, reason }"
+  - "warning: Handshake recusado { reason }"
+
+definition_of_done:
+  - integração: cai e volta dentro do prazo → mesmo playerId, mesmo snapshot (exceto versão)
+  - integração (FakeClock): offline por horas → volta; host offline > HOST_TRANSFER_MS → migra; sala vazia > TTL → SESSION_EXPIRED
+  - integração: segunda aba → primeira recebe session:replaced
+  - integração: token inválido e versão errada → connect_error com o código certo
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Salas por código e reconexão sem perder o lugar"
+  files:
+    - src/application/SessionService.ts
+    - src/application/RoomTimers.ts
+    - src/application/RoomService.ts
+    - src/transport/socketServer.ts
+    - src/transport/broadcaster.ts
+  tests:
+    - tests/unit/domain
+    - tests/unit/application
+    - tests/integration/room.test.ts
+  monitoring: logs pino (sem analytics nesta entrega)
+  notes:
+    - token guardado como hash SHA-256 e buscado pelo hash, em vez de comparação com timingSafeEqual (mesma proteção, e o token não fica em texto puro)
+    - o middleware do handshake só valida o token (canResume); a religação ao jogador acontece no evento connection, para o snapshot chegar com o socket já conectado

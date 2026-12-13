@@ -1,0 +1,69 @@
+spec: room-create
+module: room
+status: approved
+description: >
+  Jogador cria uma sala nova e vira host. Recebe o código da sala, seu playerId e o sessionToken
+  secreto que permite reconectar.
+
+event: "room:create"
+direction: client -> server (com ack)
+payload:
+  schema:
+    playerName: "string, trim, 1–20 caracteres, sem caracteres de controle"
+  example: { playerName: "Lucas" }
+
+ack_success:
+  ok: true
+  data:
+    roomCode: "string, 5 caracteres de ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    playerId: "uuid"
+    sessionToken: "string base64url, 32 bytes aleatórios — único lugar em que trafega"
+    snapshot: "RoomView do criador"
+
+errors:
+  INVALID_PAYLOAD: nome vazio, só espaços, > 20 caracteres ou payload malformado
+  ALREADY_IN_ROOM: socket já autenticado numa sala viva (deve sair antes)
+  SERVER_FULL: número de salas vivas atingiu MAX_ROOMS
+  RATE_LIMITED: excedeu o limite de ações do socket
+  INTERNAL: erro inesperado
+
+effects:
+  - sala criada em LOBBY, stateVersion = 1
+  - criador é host, connection = connected
+  - socket entra no canal da sala
+  - configurações padrão: impostorCount = 1, categoria padrão, lastGuessSeconds = 60
+
+rules:
+  - código único entre salas vivas; colisão → gerar de novo (máx. 10 tentativas, depois INTERNAL)
+  - sessionToken nunca aparece em RoomView, logs ou broadcast
+
+edge_cases:
+  - nome com espaços nas pontas → salvo sem eles
+  - dois room:create seguidos do mesmo socket → o segundo recebe ALREADY_IN_ROOM
+
+logs:
+  - "info: Sala criada { roomCode, playerId }"
+  - "warning: Criação de sala recusada { reason }"
+
+definition_of_done:
+  - teste de integração cria sala e recebe ack com os 4 campos
+  - RoomView do snapshot não contém sessionToken
+  - SERVER_FULL e INVALID_PAYLOAD cobertos
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Salas por código e reconexão sem perder o lugar"
+  files:
+    - src/domain/room.ts
+    - src/domain/roomCode.ts
+    - src/domain/playerName.ts
+    - src/application/RoomService.ts
+  tests:
+    - tests/unit/domain
+    - tests/unit/application
+    - tests/integration/room.test.ts
+  monitoring: logs pino (sem analytics nesta entrega)
+  notes:
+    - sem divergências da spec

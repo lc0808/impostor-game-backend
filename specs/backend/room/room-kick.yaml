@@ -1,0 +1,52 @@
+spec: room-kick
+module: room
+status: approved
+description: Host remove um jogador offline para liberar vaga ou nome.
+
+event: "room:kick"
+direction: client -> server (com ack)
+payload:
+  schema:
+    playerId: "uuid do jogador a remover"
+
+ack_success: { ok: true, data: null }
+
+errors:
+  INVALID_PAYLOAD: playerId malformado
+  NOT_HOST: quem pediu não é o host
+  PLAYER_NOT_FOUND: jogador não está na sala
+  PLAYER_ONLINE: só jogadores offline podem ser removidos
+  CANNOT_KICK_SELF: host tentando remover a si mesmo
+  NOT_IN_ROOM: ver padrão do protocolo
+  RATE_LIMITED: ver padrão do protocolo
+  INTERNAL: ver padrão do protocolo
+
+effects:
+  - token do removido invalidado (ao voltar recebe SESSION_EXPIRED)
+  - LOBBY: removido na hora
+  - PLAYING / LAST_GUESS / RESULT: ausente até o fim da rodada, removido ao voltar ao lobby
+  - stateVersion + 1 e snapshot para a sala
+
+logs:
+  - "info: Jogador removido pelo host { roomCode, playerId, hostId }"
+  - "warning: Remoção recusada { roomCode, reason }"
+
+definition_of_done:
+  - integração: host remove offline → vaga e nome liberados; removido volta → SESSION_EXPIRED
+  - cada ErrorCode acima tem teste
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Salas por código e reconexão sem perder o lugar"
+  files:
+    - src/domain/room.ts
+    - src/application/RoomService.ts
+  tests:
+    - tests/unit/domain
+    - tests/unit/application
+    - tests/integration/room.test.ts
+  monitoring: logs pino (sem analytics nesta entrega)
+  notes:
+    - sem divergências da spec
