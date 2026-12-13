@@ -1,0 +1,50 @@
+spec: words
+module: round
+status: approved
+description: Banco de palavras pt-BR por categoria, em src/data/words/<categoria>.ts.
+
+categories:
+  - { id: food, name: Comidas }
+  - { id: animals, name: Animais }
+  - { id: places, name: Lugares }
+  - { id: jobs, name: Profissões }
+  - { id: home, name: Objetos de casa }
+  - { id: sports, name: Esportes }
+  - { id: transport, name: Transportes }
+  - { id: body, name: Corpo humano }
+  - { id: clothes, name: Roupas }
+  - { id: nature, name: Natureza }
+  - { id: parties, name: Festas e datas }
+  - { id: mixed, name: Misturado (todas) }
+
+rules:
+  - 60–80 palavras por categoria, do dia a dia brasileiro, que qualquer pessoa conhece e consegue descrever com uma dica
+  - sem marcas, nomes próprios, termos técnicos, regionalismos fortes ou palavras ambíguas entre categorias
+  - grafia com acento correta; sem duplicatas dentro da categoria (teste automatizado)
+  - a categoria é mostrada para todos, inclusive ao impostor
+
+definition_of_done:
+  - teste: cada categoria entre 60 e 80 palavras, sem duplicata (comparação normalizada), sem vazias
+  - revisão manual do usuário antes do commit
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Rodadas, chute final e placar"
+  files:
+    - src/domain/round.ts
+    - src/domain/guess.ts
+    - src/domain/words.ts
+    - src/domain/views.ts
+    - src/application/RoundService.ts
+    - src/application/RoomCommitter.ts
+    - src/transport/handlers/roundHandlers.ts
+  tests:
+    - tests/unit/domain/round.test.ts
+    - tests/unit/domain/roundViews.test.ts
+    - tests/unit/application/RoundService.test.ts
+    - tests/integration/round.test.ts
+  monitoring: logs pino (sem palavra nem papéis antes do RESULT)
+  notes:
+    - Room ganhou roundsPlayed para numerar rodadas
