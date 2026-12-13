@@ -33,16 +33,26 @@ Evento sem callback é ignorado. O texto mostrado ao usuário é escolhido pelo 
 
 ## Eventos cliente → servidor
 
-| Evento        | Payload                    | `data` no sucesso | Códigos de erro                                                                                        |
-| ------------- | -------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
-| `room:create` | `{ playerName }`           | `JoinResult`      | `INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `SERVER_FULL`                                                    |
-| `room:join`   | `{ roomCode, playerName }` | `JoinResult`      | `INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `ROUND_IN_PROGRESS`, `ROOM_FULL`, `NAME_TAKEN` |
-| `room:leave`  | `{}`                       | `null`            | `NOT_IN_ROOM`                                                                                          |
-| `room:kick`   | `{ playerId }`             | `null`            | `INVALID_PAYLOAD`, `NOT_IN_ROOM`, `NOT_HOST`, `CANNOT_KICK_SELF`, `PLAYER_NOT_FOUND`, `PLAYER_ONLINE`  |
+| Evento                | Payload                                              | `data` no sucesso | Códigos de erro                                                                                        |
+| --------------------- | ---------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `room:create`         | `{ playerName }`                                     | `JoinResult`      | `INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `SERVER_FULL`                                                    |
+| `room:join`           | `{ roomCode, playerName }`                           | `JoinResult`      | `INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `ROUND_IN_PROGRESS`, `ROOM_FULL`, `NAME_TAKEN` |
+| `room:leave`          | `{}`                                                 | `null`            | `NOT_IN_ROOM`                                                                                          |
+| `room:kick`           | `{ playerId }`                                       | `null`            | `INVALID_PAYLOAD`, `NOT_IN_ROOM`, `NOT_HOST`, `CANNOT_KICK_SELF`, `PLAYER_NOT_FOUND`, `PLAYER_ONLINE`  |
+| `room:updateSettings` | `{ impostorCount?, categoryId?, lastGuessSeconds? }` | `null`            | `INVALID_PAYLOAD`, `NOT_IN_ROOM`, `NOT_HOST`, `WRONG_PHASE`                                            |
+| `round:start`         | `{}`                                                 | `null`            | `NOT_IN_ROOM`, `NOT_HOST`, `WRONG_PHASE`, `NOT_ENOUGH_PLAYERS`, `TOO_MANY_IMPOSTORS`                   |
+| `round:end`           | `{}`                                                 | `null`            | `NOT_IN_ROOM`, `NOT_HOST`, `WRONG_PHASE`                                                               |
+| `guess:submit`        | `{ guess }`                                          | `null`            | `INVALID_PAYLOAD`, `NOT_IN_ROOM`, `WRONG_PHASE`, `NOT_IMPOSTOR`, `ALREADY_GUESSED`                     |
+| `round:skipGuess`     | `{}`                                                 | `null`            | `NOT_IN_ROOM`, `NOT_HOST`, `WRONG_PHASE`                                                               |
+| `room:backToLobby`    | `{}`                                                 | `null`            | `NOT_IN_ROOM`, `NOT_HOST`, `WRONG_PHASE`                                                               |
 
 Todos podem responder também `RATE_LIMITED` (10 ações por socket, recarga total em 5 s) e `INTERNAL`.
 
 - `playerName`: espaços nas pontas removidos e internos colapsados; 1–20 caracteres; sem caracteres de controle; único na sala ignorando acento e maiúsculas (jogadores offline contam).
+- `impostorCount` ≥ 1 (no início precisa ser ≤ ⌊(conectados − 1) / 2⌋); `categoryId` de `categories` ou `"mixed"`; `lastGuessSeconds` 30–120.
+- `round:start` vale no `LOBBY` e no `RESULT` ("Nova rodada"); precisa de 3 conectados. Offline viram `spectator` da rodada.
+- `guess:submit`: 1–40 caracteres; acerto ignora acento, maiúsculas e pontuação e tolera 1 erro de digitação em palavras de 6+ letras. O chute final fecha no prazo, quando todos os impostores presentes chutaram ou quando os que faltam saíram.
+- Pontos: cada impostor que acerta +2; senão cada tripulante da rodada +1. Placar por sala.
 - `roomCode`: 5 caracteres de `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; aceito em minúsculas e com espaços.
 
 ```ts
@@ -71,6 +81,29 @@ interface RoomView {
   settings: { impostorCount: number; categoryId: string; lastGuessSeconds: number };
   stateVersion: number; // só cresce; descartar snapshot com versão menor ou igual
   serverNow: number; // epoch ms do servidor, para calcular o offset de relógio
+  round: RoundView | null; // null no LOBBY
+  scores: Record<string, number>; // playerId → pontos
+  categories: { id: string; name: string }[]; // "mixed" primeiro
+}
+
+interface RoundView {
+  number: number;
+  categoryId: string;
+  categoryName: string; // todos veem, impostor incluído
+  myRole: "crew" | "impostor" | "spectator";
+  secretWord: string | null; // só tripulação; todos no RESULT
+  impostorCount: number;
+  impostors: ImpostorView[] | null; // null em PLAYING
+  phaseEndsAt: number | null; // prazo do chute final (epoch ms do servidor)
+  winner: "crew" | "impostors" | null; // só no RESULT
+}
+
+interface ImpostorView {
+  id: string;
+  name: string; // mantido mesmo se o impostor saiu
+  guessed: boolean;
+  guess: string | null; // só no RESULT
+  correct: boolean | null; // só no RESULT
 }
 
 interface PlayerView {
@@ -99,4 +132,4 @@ interface PlayerView {
 
 ## Códigos de erro
 
-`INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `NOT_IN_ROOM`, `SERVER_FULL`, `ROOM_NOT_FOUND`, `ROUND_IN_PROGRESS`, `ROOM_FULL`, `NAME_TAKEN`, `NOT_HOST`, `PLAYER_NOT_FOUND`, `PLAYER_ONLINE`, `CANNOT_KICK_SELF`, `SESSION_EXPIRED`, `PROTOCOL_MISMATCH`, `RATE_LIMITED`, `INTERNAL`.
+`INVALID_PAYLOAD`, `ALREADY_IN_ROOM`, `NOT_IN_ROOM`, `SERVER_FULL`, `ROOM_NOT_FOUND`, `ROUND_IN_PROGRESS`, `ROOM_FULL`, `NAME_TAKEN`, `NOT_HOST`, `WRONG_PHASE`, `NOT_ENOUGH_PLAYERS`, `TOO_MANY_IMPOSTORS`, `NOT_IMPOSTOR`, `ALREADY_GUESSED`, `PLAYER_NOT_FOUND`, `PLAYER_ONLINE`, `CANNOT_KICK_SELF`, `SESSION_EXPIRED`, `PROTOCOL_MISMATCH`, `RATE_LIMITED`, `INTERNAL`.

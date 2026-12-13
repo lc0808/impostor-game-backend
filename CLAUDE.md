@@ -40,13 +40,15 @@ src/
 │   ├── errors.ts              # enum ErrorCode
 │   └── version.ts             # PROTOCOL_VERSION
 ├── domain/                    # Regras do jogo — funções puras, sem Socket.IO, sem timers reais
-│   ├── room.ts                # Entidade Room e transições de fase
-│   ├── phases.ts              # Máquina de estados (LOBBY → PLAYING → LAST_GUESS → RESULT)
-│   ├── roles.ts               # Sorteio de impostores e palavra
+│   ├── room.ts                # Entidade Room, jogadores e presença
+│   ├── round.ts               # Fases da rodada (LOBBY → PLAYING → LAST_GUESS → RESULT), sorteio e pontos
+│   ├── words.ts               # Categorias e pickWord (sem repetir até esgotar)
 │   ├── guess.ts               # Chute final: normalização e comparação com a palavra
 │   └── views.ts               # toRoomView(room, viewerId): o que CADA jogador pode ver
 ├── application/               # Casos de uso: orquestram domínio + store + scheduler + broadcast
-│   ├── RoomService.ts
+│   ├── RoomService.ts         # Criar, entrar, sair, remover, presença
+│   ├── RoundService.ts        # Configurar, iniciar, encerrar, chutar (timer "last-guess")
+│   ├── RoomCommitter.ts       # Único caminho de mutação: salva, sobe stateVersion e publica
 │   ├── SessionService.ts      # Tokens de sessão, troca de socket, transferência de host
 │   └── RoomTimers.ts          # Timers por sala e por chave (host-transfer, empty-room...), com Clock injetável
 ├── infra/
@@ -55,7 +57,7 @@ src/
 │   └── logger.ts
 ├── transport/                 # Camada Socket.IO: fina, sem regra
 │   ├── socketServer.ts        # Opções do io, middleware de handshake (auth)
-│   ├── handlers/              # Um arquivo por grupo: roomHandlers, gameHandlers
+│   ├── handlers/              # Um arquivo por grupo: roomHandlers, roundHandlers
 │   ├── withAck.ts             # Wrapper: valida (Zod) → chama service → responde ack padrão
 │   ├── rateLimit.ts
 │   └── broadcaster.ts         # Envia snapshot personalizado a cada jogador da sala
@@ -152,13 +154,13 @@ type Ack<T> = { ok: true; data: T } | { ok: false; code: ErrorCode };
 ## Regras do Jogo (resumo — oficial em `docs/regras-do-jogo.md`)
 
 - 3 a 15 jogadores. Impostores: 1 por padrão, configurável pelo host até `floor((n - 1) / 2)`.
-- Host escolhe categoria (ou palavras próprias) e tempos de cada fase antes de iniciar.
+- Host escolhe categoria (11 + "Misturado"; sem palavras próprias por enquanto) e o tempo do chute final (30–120 s) antes de iniciar.
 - **Sem ordem de fala, sem votação no app.** A conversa e as acusações acontecem fora do app.
 - **PLAYING:** o host inicia; o servidor sorteia a palavra e os impostores e distribui as cartas (palavra ou "IMPOSTOR"). A rodada fica em andamento **por tempo indeterminado**; cada jogador pode rever a própria carta a qualquer momento. Só o host encerra (`round:end`).
-- **LAST_GUESS:** ao encerrar, os impostores são revelados para todos e cada impostor tem uma chance de chutar a palavra (texto livre, comparação sem acento/caixa/espaços extras), com prazo configurável (padrão 60 s). O host pode pular.
+- **LAST_GUESS:** ao encerrar, os impostores são revelados para todos e cada impostor tem uma chance de chutar a palavra (texto livre, comparação sem acento/caixa/pontuação; 1 erro de digitação tolerado em palavras de 6+ letras), com prazo configurável (padrão 60 s). O host pode pular.
 - **RESULT:** mostra impostores, palavra e chutes. Algum impostor acertou → vitória dos impostores; ninguém acertou → vitória da tripulação.
 - Entrada de jogador novo só no lobby; quem chega durante a rodada espera a próxima.
-- Host pode iniciar nova rodada com os mesmos jogadores; placar acumulado por sala.
+- Host pode iniciar nova rodada com os mesmos jogadores; placar acumulado por sala (impostor que acerta +2; senão cada tripulante +1).
 - Regras ainda abertas devem ser decididas na spec antes de implementar — não inventar.
 
 ---
@@ -168,7 +170,7 @@ type Ack<T> = { ok: true; data: T } | { ok: false; code: ErrorCode };
 - **Servidor autoritativo:** o cliente envia intenções (`round:end`, `guess:submit`); o servidor valida permissão, fase e prazo. Nada do cliente é confiado.
 - **Segredos:** a palavra só existe na view de não-impostores; papéis só aparecem para todos em `RESULT`. Teste obrigatório para cada view garantindo que não vaza.
 - **Domínio puro:** `domain/` não importa `socket.io`, `infra/` nem `application/`. Funções recebem estado + `now` e devolvem novo estado ou erro de domínio.
-- **Mutação centralizada:** toda alteração de sala passa por `RoomService`, que incrementa `stateVersion`, agenda timers e chama `broadcaster` uma vez no fim.
+- **Mutação centralizada:** toda alteração de sala passa pelo `RoomCommitter` (compartilhado por `RoomService` e `RoundService`), que incrementa `stateVersion`, agenda timers e chama `broadcaster` uma vez no fim.
 - **Handlers finos:** `withAck(ctx, schema, useCase)` — nenhum `if` de regra em `transport/`.
 - **Autorização:** ações de host checam `room.hostId === playerId` no service, nunca no handler.
 - **Rate limit** por socket (`rateLimit.ts`): excedeu → ack `RATE_LIMITED`, sem desconectar.
