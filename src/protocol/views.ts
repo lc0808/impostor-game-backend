@@ -16,6 +16,34 @@ export interface RoomSettings {
   lastGuessSeconds: number;
 }
 
+export type Role = "crew" | "impostor" | "spectator";
+export type Winner = "crew" | "impostors";
+
+export interface ImpostorView {
+  id: string;
+  name: string;
+  guessed: boolean;
+  guess: string | null;
+  correct: boolean | null;
+}
+
+export interface RoundView {
+  number: number;
+  categoryId: string;
+  categoryName: string;
+  myRole: Role;
+  secretWord: string | null;
+  impostorCount: number;
+  impostors: ImpostorView[] | null;
+  phaseEndsAt: number | null;
+  winner: Winner | null;
+}
+
+export interface CategoryView {
+  id: string;
+  name: string;
+}
+
 export interface RoomView {
   code: string;
   phase: Phase;
@@ -25,6 +53,9 @@ export interface RoomView {
   settings: RoomSettings;
   stateVersion: number;
   serverNow: number;
+  round: RoundView | null;
+  scores: Record<string, number>;
+  categories: CategoryView[];
 }
 
 export interface JoinResult {

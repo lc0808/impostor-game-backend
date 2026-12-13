@@ -6,6 +6,7 @@ import type { Ack } from "../../src/protocol/errors.js";
 import type { JoinResult, RoomView } from "../../src/protocol/views.js";
 import { PROTOCOL_VERSION } from "../../src/protocol/version.js";
 import { FakeClock } from "./FakeClock.js";
+import { FakeRandom } from "./FakeRandom.js";
 
 export type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -14,10 +15,14 @@ const received = new WeakMap<Client, RoomView[]>();
 /**
  * Sobe a aplicação real numa porta livre, com relógio falso para controlar os timers.
  */
-export async function startServer(overrides: Partial<{ maxRooms: number }> = {}) {
+export async function startServer(
+  overrides: Partial<{ maxRooms: number }> = {},
+  randomInts?: number[],
+) {
   const clock = new FakeClock();
   const app: App = createApp({
     clock,
+    ...(randomInts ? { random: new FakeRandom(randomInts) } : {}),
     logger: pino({ level: "silent" }),
     config: {
       corsOrigin: "*",

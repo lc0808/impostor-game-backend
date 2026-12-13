@@ -1,4 +1,5 @@
 import type { RoomService } from "../application/RoomService.js";
+import type { RoundService } from "../application/RoundService.js";
 import { DomainError } from "../domain/DomainError.js";
 import type { Logger } from "../infra/logger.js";
 import { ErrorCode } from "../protocol/errors.js";
@@ -6,11 +7,13 @@ import type { HandshakeAuth } from "../protocol/events.js";
 import { PROTOCOL_VERSION } from "../protocol/version.js";
 import type { GameServer } from "./broadcaster.js";
 import { registerRoomHandlers } from "./handlers/roomHandlers.js";
+import { registerRoundHandlers } from "./handlers/roundHandlers.js";
 import type { RateLimiter } from "./rateLimit.js";
 
 export interface SocketDeps {
   io: GameServer;
   roomService: RoomService;
+  roundService: RoundService;
   limiter: RateLimiter;
   logger: Logger;
 }
@@ -26,7 +29,7 @@ function handshakeError(code: ErrorCode): Error & { data: { code: ErrorCode } } 
  * Liga autenticação do handshake, reconexão e handlers de eventos ao servidor Socket.IO.
  */
 export function setupSocketServer(deps: SocketDeps): void {
-  const { io, roomService, limiter, logger } = deps;
+  const { io, roomService, roundService, limiter, logger } = deps;
 
   io.use((socket, next) => {
     const auth = (socket.handshake.auth ?? {}) as Partial<HandshakeAuth>;
@@ -56,6 +59,7 @@ export function setupSocketServer(deps: SocketDeps): void {
     }
 
     registerRoomHandlers(socket, { roomService, limiter, logger });
+    registerRoundHandlers(socket, { roundService, limiter, logger });
 
     socket.on("disconnect", () => {
       limiter.forget(socket.id);

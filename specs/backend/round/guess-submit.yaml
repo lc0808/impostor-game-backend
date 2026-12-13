@@ -1,0 +1,67 @@
+spec: guess-submit
+module: round
+status: approved
+description: Impostor revelado envia seu único chute da palavra secreta.
+
+event: "guess:submit"
+direction: client -> server (com ack)
+payload:
+  schema:
+    guess: "string, trim, 1–40 caracteres"
+
+ack_success: { ok: true, data: null }
+
+errors:
+  INVALID_PAYLOAD: vazio ou longo demais
+  WRONG_PHASE: fora do LAST_GUESS
+  NOT_IMPOSTOR: quem chutou não é impostor desta rodada
+  ALREADY_GUESSED: impostor já chutou
+  NOT_IN_ROOM, RATE_LIMITED, INTERNAL: padrão
+
+matching:
+  - normaliza os dois lados: sem acento, minúsculas, espaços colapsados, sem pontuação
+  - igual → acerto
+  - palavra com 6+ letras aceita distância de edição 1 (uma letra trocada, faltando ou sobrando)
+
+result:
+  winner: "impostors se algum impostor acertou; senão crew"
+  scores:
+    impostors: "+2 para cada impostor que acertou"
+    crew: "+1 para cada jogador ativo (não impostor) quando nenhum impostor acertou"
+  view_RESULT: "secretWord, impostorIds e guesses [{ playerId, guess | null, correct }] para todos; winner; scores atualizado"
+
+related_events:
+  "room:backToLobby":
+    descricao: host volta ao lobby a partir do RESULT (configurações, gente nova); remove pendentes, espectadores viram active
+    errors: [NOT_HOST, WRONG_PHASE]
+
+logs:
+  - "info: Chute recebido { roomCode, round, playerId, correct }"
+  - "info: Resultado da rodada { roomCode, round, winner }"
+
+definition_of_done:
+  - unit: normalização e tolerância (abacachi = abacaxi; gato ≠ rato; "Pão de Queijo" = "pao de queijo")
+  - unit: placar para cada cenário (1 impostor acerta, 2 impostores e 1 acerta, ninguém acerta)
+  - integração: rodada completa até RESULT e backToLobby
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Rodadas, chute final e placar"
+  files:
+    - src/domain/round.ts
+    - src/domain/guess.ts
+    - src/domain/words.ts
+    - src/domain/views.ts
+    - src/application/RoundService.ts
+    - src/application/RoomCommitter.ts
+    - src/transport/handlers/roundHandlers.ts
+  tests:
+    - tests/unit/domain/round.test.ts
+    - tests/unit/domain/roundViews.test.ts
+    - tests/unit/application/RoundService.test.ts
+    - tests/integration/round.test.ts
+  monitoring: logs pino (sem palavra nem papéis antes do RESULT)
+  notes:
+    - Room ganhou roundsPlayed para numerar rodadas

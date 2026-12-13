@@ -1,0 +1,57 @@
+spec: room-settings-update
+module: round
+status: approved
+description: Host ajusta as configurações da próxima rodada no lobby.
+
+event: "room:updateSettings"
+direction: client -> server (com ack)
+payload:
+  schema:
+    impostorCount: "inteiro opcional, >= 1"
+    categoryId: "string opcional, id de categoria existente ou 'mixed'"
+    lastGuessSeconds: "inteiro opcional, 30–120"
+
+ack_success: { ok: true, data: null }
+
+errors:
+  INVALID_PAYLOAD: valores fora do formato ou dos limites; categoria inexistente
+  NOT_HOST: quem pediu não é o host
+  WRONG_PHASE: fora do LOBBY
+  NOT_IN_ROOM: socket fora de sala
+  RATE_LIMITED: limite de ações
+  INTERNAL: erro inesperado
+
+effects:
+  - campos enviados substituem os atuais; stateVersion + 1; snapshot para a sala
+
+rules:
+  - impostorCount não é validado contra o número de jogadores aqui (gente entra e sai); a validação é no round:start
+  - a lista de categorias (id, nome, quantidade de palavras) vai no RoomView em `categories`
+
+logs:
+  - "info: Configurações alteradas { roomCode, impostorCount, categoryId, lastGuessSeconds }"
+
+definition_of_done:
+  - unit: host altera, não-host recebe NOT_HOST, fora do lobby WRONG_PHASE, limites recusados
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Rodadas, chute final e placar"
+  files:
+    - src/domain/round.ts
+    - src/domain/guess.ts
+    - src/domain/words.ts
+    - src/domain/views.ts
+    - src/application/RoundService.ts
+    - src/application/RoomCommitter.ts
+    - src/transport/handlers/roundHandlers.ts
+  tests:
+    - tests/unit/domain/round.test.ts
+    - tests/unit/domain/roundViews.test.ts
+    - tests/unit/application/RoundService.test.ts
+    - tests/integration/round.test.ts
+  monitoring: logs pino (sem palavra nem papéis antes do RESULT)
+  notes:
+    - Room ganhou roundsPlayed para numerar rodadas

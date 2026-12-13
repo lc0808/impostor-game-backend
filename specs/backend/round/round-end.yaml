@@ -1,0 +1,58 @@
+spec: round-end
+module: round
+status: approved
+description: Host encerra a rodada; impostores são revelados e entram no chute final.
+
+event: "round:end"
+direction: client -> server (com ack)
+payload: {}
+
+ack_success: { ok: true, data: null }
+
+errors:
+  NOT_HOST: quem pediu não é o host
+  WRONG_PHASE: fora do PLAYING
+  NOT_IN_ROOM, RATE_LIMITED, INTERNAL: padrão
+
+effects:
+  - fase LAST_GUESS; phaseEndsAt = now + lastGuessSeconds
+  - impostorIds passa a aparecer para todos; secretWord continua só para tripulação
+  - timer `last-guess` agendado; ao vencer → RESULT
+  - todos os impostores ativos já chutaram → RESULT na hora (cancela o timer)
+  - nenhum impostor ainda na sala (todos saíram) → RESULT direto
+  - stateVersion + 1; snapshot para a sala
+
+related_events:
+  "round:skipGuess":
+    descricao: host pula o chute final → RESULT
+    errors: [NOT_HOST, WRONG_PHASE (fora do LAST_GUESS)]
+
+logs:
+  - "info: Rodada encerrada { roomCode, round }"
+  - "info: Chute final encerrado { roomCode, round, reason }"
+
+definition_of_done:
+  - unit (FakeClock): prazo vence → RESULT; todos chutaram → RESULT antes do prazo; skip → RESULT
+  - integração: host encerra, todos veem impostorIds, só tripulação vê a palavra
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Rodadas, chute final e placar"
+  files:
+    - src/domain/round.ts
+    - src/domain/guess.ts
+    - src/domain/words.ts
+    - src/domain/views.ts
+    - src/application/RoundService.ts
+    - src/application/RoomCommitter.ts
+    - src/transport/handlers/roundHandlers.ts
+  tests:
+    - tests/unit/domain/round.test.ts
+    - tests/unit/domain/roundViews.test.ts
+    - tests/unit/application/RoundService.test.ts
+    - tests/integration/round.test.ts
+  monitoring: logs pino (sem palavra nem papéis antes do RESULT)
+  notes:
+    - Room ganhou roundsPlayed para numerar rodadas

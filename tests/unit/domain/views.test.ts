@@ -17,6 +17,9 @@ describe("toRoomView", () => {
       stateVersion: room.stateVersion,
       serverNow: 9000,
       settings: room.settings,
+      round: null,
+      scores: {},
+      categories: expect.any(Array) as unknown,
       players: [
         { id: HOST_ID, name: "Ana", isHost: true, connection: "connected", status: "active" },
         { id: BIA_ID, name: "Bia", isHost: false, connection: "connected", status: "active" },

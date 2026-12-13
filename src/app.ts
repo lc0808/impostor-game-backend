@@ -1,7 +1,9 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { Server } from "socket.io";
+import { RoomCommitter } from "./application/RoomCommitter.js";
 import { RoomService } from "./application/RoomService.js";
+import { RoundService } from "./application/RoundService.js";
 import { RoomTimers } from "./application/RoomTimers.js";
 import { SessionService } from "./application/SessionService.js";
 import type { Clock } from "./infra/Clock.js";
@@ -49,21 +51,37 @@ export function createApp(deps: AppDeps): App {
     pingTimeout: 20_000,
   });
 
-  const sessions = new SessionService(deps.random ?? new CryptoRandom());
+  const random = deps.random ?? new CryptoRandom();
+  const sessions = new SessionService(new CryptoRandom());
+  const store = new InMemoryRoomStore();
+  const timers = new RoomTimers(clock);
+  const notifier = new Broadcaster(io, sessions, clock);
+  const committer = new RoomCommitter(store, notifier, timers, sessions, logger);
   const roomService = new RoomService({
-    store: new InMemoryRoomStore(),
+    store,
     sessions,
-    timers: new RoomTimers(clock),
+    timers,
     clock,
-    random: deps.random ?? new CryptoRandom(),
-    notifier: new Broadcaster(io, sessions, clock),
+    random,
+    notifier,
     logger,
     config,
+    committer,
   });
+  const roundService = new RoundService({
+    store,
+    sessions,
+    timers,
+    clock,
+    random,
+    committer,
+    logger,
+  });
+  roomService.onMembershipChange((code) => roundService.settleLastGuess(code));
   const socketLimiter = new RateLimiter(clock, { capacity: 10, refillMs: 5_000 });
   const httpLimiter = new RateLimiter(clock, { capacity: 30, refillMs: 10_000 });
 
-  setupSocketServer({ io, roomService, limiter: socketLimiter, logger });
+  setupSocketServer({ io, roomService, roundService, limiter: socketLimiter, logger });
 
   http.get("/health", () => ({ status: "ok" }));
   http.get<{ Params: { code: string } }>("/rooms/:code/exists", (req, reply) => {

@@ -1,0 +1,74 @@
+spec: round-start
+module: round
+status: approved
+description: >
+  Host inicia uma rodada. O servidor sorteia a palavra e os impostores entre os jogadores conectados
+  e cada um recebe sua carta no próprio snapshot.
+
+event: "round:start"
+direction: client -> server (com ack)
+payload: {}
+
+ack_success: { ok: true, data: null }
+
+errors:
+  NOT_HOST: quem pediu não é o host
+  WRONG_PHASE: fora do LOBBY e do RESULT ("Nova rodada" sai do RESULT)
+  NOT_ENOUGH_PLAYERS: menos de 3 jogadores conectados
+  TOO_MANY_IMPOSTORS: impostorCount > floor((conectados - 1) / 2)
+  NOT_IN_ROOM, RATE_LIMITED, INTERNAL: padrão
+
+effects:
+  - jogadores pendentes de remoção (saíram na rodada anterior) são removidos
+  - conectados viram `active`; offline viram `spectator` desta rodada
+  - impostores sorteados (crypto.randomInt) entre os `active`
+  - palavra sorteada da categoria (ou de todas, em 'mixed') entre as ainda não usadas na sala; esgotou → recomeça a lista
+  - fase PLAYING, round.number + 1, sem prazo
+  - stateVersion + 1; snapshot para a sala
+
+views:
+  crew: { myRole: crew, secretWord: "<palavra>", categoryName }
+  impostor: { myRole: impostor, secretWord: null, categoryName }
+  spectator: { myRole: spectator, secretWord: null, categoryName }
+  todos: impostorIds = null durante PLAYING
+
+rules:
+  - o host joga normalmente (recebe carta)
+  - quem entra na sala só entra no lobby; quem volta offline→online durante a rodada continua espectador
+  - palavra e papéis nunca aparecem em log
+
+edge_cases:
+  - Nova rodada a partir do RESULT usa as mesmas configurações e o mesmo placar
+  - categoria com todas as palavras usadas → recomeça (lista de usadas da categoria zerada)
+
+logs:
+  - "info: Rodada iniciada { roomCode, round, players, impostorCount, categoryId }"
+  - "warning: Início de rodada recusado { roomCode, reason }"
+
+definition_of_done:
+  - unit (FakeRandom): papéis e palavra sorteados como esperado; offline vira espectador
+  - unit: cada view — impostor e espectador nunca recebem secretWord (teste de vazamento por JSON)
+  - unit: palavra não se repete até esgotar a categoria
+  - integração: 3 clientes, 1 recebe IMPOSTOR, 2 recebem a mesma palavra
+
+delivery:
+  date: 2026-12-13
+  branch: main
+  impact: funcionalidade principal
+  changelog: "Rodadas, chute final e placar"
+  files:
+    - src/domain/round.ts
+    - src/domain/guess.ts
+    - src/domain/words.ts
+    - src/domain/views.ts
+    - src/application/RoundService.ts
+    - src/application/RoomCommitter.ts
+    - src/transport/handlers/roundHandlers.ts
+  tests:
+    - tests/unit/domain/round.test.ts
+    - tests/unit/domain/roundViews.test.ts
+    - tests/unit/application/RoundService.test.ts
+    - tests/integration/round.test.ts
+  monitoring: logs pino (sem palavra nem papéis antes do RESULT)
+  notes:
+    - Room ganhou roundsPlayed para numerar rodadas

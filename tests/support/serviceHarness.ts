@@ -1,5 +1,7 @@
 import { pino } from "pino";
+import { RoomCommitter } from "../../src/application/RoomCommitter.js";
 import { RoomService, type RoomNotifier } from "../../src/application/RoomService.js";
+import { RoundService } from "../../src/application/RoundService.js";
 import { RoomTimers } from "../../src/application/RoomTimers.js";
 import { SessionService } from "../../src/application/SessionService.js";
 import type { Room } from "../../src/domain/room.js";
@@ -48,19 +50,25 @@ export class RecordingNotifier implements RoomNotifier {
  */
 export function createHarness(
   overrides: Partial<{ maxRooms: number; maxPlayersPerRoom: number }> = {},
+  randomInts: number[] = [],
 ) {
   const clock = new FakeClock();
   const store = new InMemoryRoomStore();
   const sessions = new SessionService(new FakeRandom());
   const notifier = new RecordingNotifier();
+  const timers = new RoomTimers(clock);
+  const logger = pino({ level: "silent" });
+  const random = new FakeRandom(randomInts);
+  const committer = new RoomCommitter(store, notifier, timers, sessions, logger);
   const service = new RoomService({
     store,
     sessions,
-    timers: new RoomTimers(clock),
+    timers,
     clock,
     random: new FakeRandom(),
     notifier,
-    logger: pino({ level: "silent" }),
+    logger,
+    committer,
     config: {
       maxRooms: 500,
       maxPlayersPerRoom: 15,
@@ -69,5 +77,7 @@ export function createHarness(
       ...overrides,
     },
   });
-  return { clock, store, sessions, notifier, service };
+  const rounds = new RoundService({ store, sessions, timers, clock, random, committer, logger });
+  service.onMembershipChange((code) => rounds.settleLastGuess(code));
+  return { clock, store, sessions, notifier, service, rounds };
 }

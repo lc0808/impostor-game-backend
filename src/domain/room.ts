@@ -2,6 +2,7 @@ import { ErrorCode } from "../protocol/errors.js";
 import type { Connection, Phase, PlayerStatus, RoomSettings } from "../protocol/views.js";
 import { DomainError } from "./DomainError.js";
 import { namesCollide } from "./playerName.js";
+import type { UsedWords } from "./words.js";
 
 export interface NewPlayer {
   id: string;
@@ -18,6 +19,24 @@ export interface Player {
   pendingRemoval: boolean;
 }
 
+export interface GuessRecord {
+  guess: string;
+  correct: boolean;
+}
+
+export type Winner = "crew" | "impostors";
+
+export interface RoundState {
+  number: number;
+  categoryId: string;
+  word: string;
+  impostorIds: string[];
+  participantIds: string[];
+  guesses: Record<string, GuessRecord>;
+  phaseEndsAt: number | null;
+  winner: Winner | null;
+}
+
 export interface Room {
   code: string;
   phase: Phase;
@@ -26,6 +45,10 @@ export interface Room {
   settings: RoomSettings;
   stateVersion: number;
   createdAt: number;
+  round: RoundState | null;
+  roundsPlayed: number;
+  scores: Record<string, number>;
+  usedWords: UsedWords;
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = {
@@ -46,6 +69,10 @@ export function createRoom(code: string, host: NewPlayer, now: number): Room {
     settings: { ...DEFAULT_SETTINGS },
     stateVersion: 1,
     createdAt: now,
+    round: null,
+    roundsPlayed: 0,
+    scores: {},
+    usedWords: {},
   };
 }
 
@@ -147,6 +174,19 @@ export function findMember(room: Room, playerId: string): Player | undefined {
  */
 export function activeMembers(room: Room): Player[] {
   return room.players.filter((p) => !p.pendingRemoval);
+}
+
+/**
+ * Apaga de vez os jogadores que saíram durante a rodada, junto com os pontos deles.
+ */
+export function purgeDeparted(room: Room): Room {
+  const departed = new Set(room.players.filter((p) => p.pendingRemoval).map((p) => p.id));
+  if (departed.size === 0) return room;
+  return {
+    ...room,
+    players: room.players.filter((p) => !departed.has(p.id)),
+    scores: Object.fromEntries(Object.entries(room.scores).filter(([id]) => !departed.has(id))),
+  };
 }
 
 /**
