@@ -9,7 +9,7 @@ import { parties } from "../data/words/parties.js";
 import { places } from "../data/words/places.js";
 import { sports } from "../data/words/sports.js";
 import { transport } from "../data/words/transport.js";
-import type { Random } from "../infra/Random.js";
+import type { RandomSource } from "./RandomSource.js";
 
 export interface Category {
   id: string;
@@ -58,7 +58,7 @@ export function findCategory(id: string): Category | undefined {
  * Sorteia uma palavra ainda não usada na sala; em "Misturado", sorteia antes a categoria.
  * Quando a categoria se esgota, a lista de usadas dela recomeça.
  */
-export function pickWord(categoryId: string, used: UsedWords, random: Random): WordPick {
+export function pickWord(categoryId: string, used: UsedWords, random: RandomSource): WordPick {
   const category =
     categoryId === MIXED_CATEGORY_ID
       ? CATEGORIES[random.int(CATEGORIES.length)]

@@ -1,7 +1,8 @@
 import { randomBytes, randomInt } from "node:crypto";
 
-export interface Random {
-  int(maxExclusive: number): number;
+import type { RandomSource } from "../domain/RandomSource.js";
+
+export interface Random extends RandomSource {
   bytes(size: number): Buffer;
 }
 

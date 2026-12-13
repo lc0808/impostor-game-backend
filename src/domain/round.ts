@@ -1,4 +1,4 @@
-import type { Random } from "../infra/Random.js";
+import type { RandomSource } from "./RandomSource.js";
 import { ErrorCode } from "../protocol/errors.js";
 import type { RoomSettings } from "../protocol/views.js";
 import { DomainError } from "./DomainError.js";
@@ -49,7 +49,7 @@ export function updateSettings(
  *
  * @throws DomainError `NOT_HOST`, `WRONG_PHASE`, `NOT_ENOUGH_PLAYERS` ou `TOO_MANY_IMPOSTORS`
  */
-export function startRound(room: Room, requesterId: string, random: Random): Room {
+export function startRound(room: Room, requesterId: string, random: RandomSource): Room {
   assertHost(room, requesterId);
   if (room.phase !== "LOBBY" && room.phase !== "RESULT") {
     throw new DomainError(ErrorCode.WRONG_PHASE);
@@ -178,7 +178,7 @@ export function backToLobby(room: Room, requesterId: string): Room {
 /**
  * Sorteia, sem repetição, quem serão os impostores.
  */
-function drawImpostors(ids: string[], count: number, random: Random): string[] {
+function drawImpostors(ids: string[], count: number, random: RandomSource): string[] {
   const pool = [...ids];
   const chosen: string[] = [];
   for (let i = 0; i < count; i++) {

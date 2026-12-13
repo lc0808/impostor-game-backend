@@ -1,4 +1,4 @@
-import type { Random } from "../infra/Random.js";
+import type { RandomSource } from "./RandomSource.js";
 import { ErrorCode } from "../protocol/errors.js";
 import { ROOM_CODE_LENGTH } from "../protocol/schemas.js";
 import { DomainError } from "./DomainError.js";
@@ -11,7 +11,7 @@ const MAX_ATTEMPTS = 10;
  *
  * @throws DomainError `INTERNAL` quando não encontra código livre após 10 tentativas
  */
-export function generateRoomCode(random: Random, isTaken: (code: string) => boolean): string {
+export function generateRoomCode(random: RandomSource, isTaken: (code: string) => boolean): string {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const code = Array.from(
       { length: ROOM_CODE_LENGTH },
