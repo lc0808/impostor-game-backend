@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: impostor-game-backend
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    numInstances: 1
+    envVars:
+      - key: CORS_ORIGIN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
