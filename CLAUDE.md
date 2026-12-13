@@ -13,7 +13,7 @@ Servidor de tempo real do jogo do impostor: salas por código, todos recebem a m
 
 | Camada     | Tecnologia                                                                                                |
 | ---------- | --------------------------------------------------------------------------------------------------------- |
-| Runtime    | Node.js 22 LTS, TypeScript 5 (`strict`), ESM                                                              |
+| Runtime    | Node.js 22 LTS, TypeScript 6 (`strict`), ESM                                                              |
 | Tempo real | Socket.IO 4 (transporte `websocket` com fallback `polling`)                                               |
 | HTTP       | Fastify 5 — só `GET /health` e `GET /rooms/:code/exists`; todo o jogo é socket                            |
 | Validação  | Zod — todo payload recebido do cliente                                                                    |
