@@ -23,6 +23,7 @@ import type { RoomStore } from "../infra/RoomStore.js";
 import { ErrorCode } from "../protocol/errors.js";
 import type { CreateRoomPayload, JoinRoomPayload, KickPlayerPayload } from "../protocol/schemas.js";
 import type { JoinResult } from "../protocol/views.js";
+import { RoomCommitter } from "./RoomCommitter.js";
 import type { RoomTimers } from "./RoomTimers.js";
 import type { SessionRef, SessionService } from "./SessionService.js";
 
@@ -50,6 +51,7 @@ export interface RoomServiceDeps {
   notifier: RoomNotifier;
   logger: Logger;
   config: RoomServiceConfig;
+  committer?: RoomCommitter;
 }
 
 const HOST_TIMER = "host-transfer";
@@ -63,7 +65,13 @@ export class RoomService {
   /**
    * Recebe as dependências já construídas.
    */
-  constructor(private readonly deps: RoomServiceDeps) {}
+  constructor(private readonly deps: RoomServiceDeps) {
+    this.committer =
+      deps.committer ??
+      new RoomCommitter(deps.store, deps.notifier, deps.timers, deps.sessions, deps.logger);
+  }
+
+  private readonly committer: RoomCommitter;
 
   /**
    * Cria uma sala com o jogador do socket como host.
@@ -201,6 +209,15 @@ export class RoomService {
   }
 
   /**
+   * Registra quem deve ser avisado quando alguém sai ou é removido (a rodada pode precisar fechar).
+   */
+  onMembershipChange(listener: (roomCode: string) => void): void {
+    this.membershipListener = listener;
+  }
+
+  private membershipListener: (roomCode: string) => void = () => undefined;
+
+  /**
    * Diz se o token ainda permite voltar a uma sala viva.
    */
   canResume(token: string): boolean {
@@ -236,10 +253,7 @@ export class RoomService {
    * Versiona, grava e publica a nova versão da sala.
    */
   private commit(room: Room): Room {
-    const next = { ...room, stateVersion: room.stateVersion + 1 };
-    this.deps.store.save(next);
-    this.deps.notifier.publish(next);
-    return next;
+    return this.committer.commit(room);
   }
 
   /**
@@ -251,6 +265,7 @@ export class RoomService {
       return;
     }
     this.scheduleEmptyRoomCheck(this.commit(room));
+    this.membershipListener(room.code);
   }
 
   /**
@@ -284,11 +299,7 @@ export class RoomService {
    * Apaga a sala, seus timers e todos os tokens.
    */
   private destroy(roomCode: string, reason: string): void {
-    this.deps.timers.cancelAll(roomCode);
-    this.deps.sessions.revokeRoom(roomCode);
-    this.deps.store.delete(roomCode);
-    this.deps.notifier.roomDestroyed(roomCode);
-    this.deps.logger.info({ roomCode, reason }, "Sala destruída");
+    this.committer.destroy(roomCode, reason);
   }
 
   /**
